@@ -22,7 +22,7 @@ struct Button { unsigned action; const char* does; };
 // by the XML's action: "back" is the page's own matter
 const Button kButtons[] = { { settings::kResetYes, "reset" }, { settings::kResetNo, "back" }, { settings::kRebootNo, "back" }, { 81, "reboot" }, { 1053, "slot" }, { 1055, "back" },
                             { settings::kForgetOk, "forget" } };
-const unsigned kNotHere[] = { 3100 };   // components: Dead reckoning (live values and a reset of its own)
+const unsigned kNotHere[] = { 3100, 911 };   // Dead reckoning; local-only CarPlay circle opt-in
 
 inline Str item(const Str& all, unsigned key, const Str& value) { return (all.empty() ? "" : ",") + ("\"" + web::num((long long)key) + "\":" + value); }
 
@@ -104,6 +104,7 @@ enum Did { kUnknown, kDone, kWebServer, kReboot };   // kWebServer: its flag cha
 inline Did act(unsigned action, int value, bool live, char running) {
     using namespace settings;
     for (int i = 0; i < kBoxCount; ++i) if (kBoxes[i].action == action) {
+        if (kBoxes[i].flag == kFlagCircleVolume) return kUnknown;
         boxSet(i, value != 0);
         return kBoxes[i].flag == kFlagWebServer ? kWebServer : kDone;
     }

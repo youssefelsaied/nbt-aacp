@@ -33,10 +33,7 @@ public:
         const uint8_t on[8] = { counter, 0x0F, 0xFF, 0, 0, 0, 0, 1 };
         for (int i = 0; i < 8; ++i) d[i] = on[i];
     }
-private:
-    enum { kStep = 450, kSide = 2200, kStill = 250,                 // pad units
-           kTapMs = 350, kSplitMs = 100, kDoubleMs = 450 };         // kSplitMs: less is one touch, split by the pad;
-                                                                    // two taps start and end that far apart
+    // Also used one sample at a time when PadInput holds navigation until lift.
     void sample(const uint8_t* s, long long ms, Out& o) {
         if (s[4] > 1) return;   // 0f ff 0f ff 0f 03, seen inside strokes: no position
         if (s[4]) {
@@ -70,6 +67,10 @@ private:
             x_ = x; y_ = y;
         }
     }
+private:
+    enum { kStep = 450, kSide = 2200, kStill = 250,                 // pad units
+           kTapMs = 350, kSplitMs = 100, kDoubleMs = 450 };         // kSplitMs: less is one touch, split by the pad;
+                                                                    // two taps start and end that far apart
     bool down_, used_, tap_, second_;   // a finger is there; it moved or pushed; the last touch was a tap; this one follows a tap
     int x_, y_;                         // where the next step is counted from
     long long start_, up_;

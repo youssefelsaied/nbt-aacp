@@ -108,6 +108,7 @@
       <raAction id="712"/>
       <raAction id="906"/>
       <raAction id="909"/>
+      <raAction id="912"/>
       <hmiAction id="992" target="50"/>
       <raAction id="4162"/>
       <raAction id="4169"/>
@@ -259,6 +260,7 @@
       <raBoolModel id="793"/>
       <raBoolModel id="907"/>
       <raBoolModel id="910"/>
+      <raBoolModel id="913"/>
       <textIdModel id="6055" textId="285" preinst="false"/>
       <raListModel id="4161" modelType="Language"/>
       <raListModel id="4168" modelType="Choice"/>
@@ -464,6 +466,7 @@
           <checkbox id="905" action="906" model="907" text="Hold steering wheel voice button for Siri / Gemini"/>
           <!-- touchpad: nbt_knob, looked at each time the picture is shown -->
           <checkbox id="908" action="909" model="910" text="Use controller touchpad in CarPlay / Android Auto"/>
+          <checkbox id="911" action="912" model="913" text="Touchpad circles adjust volume in CarPlay"/>
           <button id="991" action="992" model="6055" text="Forward controller buttons when a session is running"/>
           <!-- bmw-app: menu / fav8 / none (none: BACK), nbt_knob at each push of the car's icon -->
           <list id="4160" model="4161" action="4162"/>

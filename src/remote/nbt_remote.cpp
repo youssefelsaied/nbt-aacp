@@ -838,11 +838,7 @@ void volumeSync() {
 bool volumeSend(const volume::Out& o) {
     if (!g_most || g_most->state() != nbt::most::kUp) return false;
     nbt::most::Msg m;
-    m.txType = 0; m.varTag = 1; m.varVal = 0;
-    m.src = (o.fb == 0x20 || o.fb == 0x03) ? (uint16_t)g_most->deviceId() : o.src;
-    m.dst = o.dst;
-    m.fblock = o.fb; m.inst = o.inst; m.fkt = o.fkt; m.opType = o.op; m.hdrTag = 0xFFFFu;
-    m.data.assign(o.d, o.d + o.n);
+    volume::message(o, (uint16_t)g_most->deviceId(), m);
     return g_most->send(m);
 }
 Str controllerOpen() {

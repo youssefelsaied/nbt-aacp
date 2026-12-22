@@ -1,4 +1,4 @@
-// volume.hpp - the car's volume and mute from the web page. Host-tested.
+// volume.hpp - the car's volume and mute from the web page. The single step is also used by nbt_knob.
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Valentin Radu
 //
@@ -30,6 +30,23 @@ enum {
 enum { kAnswerMs = 800, kGapMs = 60, kQueue = 6 };
 const int kKnobReleaseMs = 40, kMuteReleaseMs = 150;
 struct Out { uint16_t src, dst; uint8_t fb, inst; uint16_t fkt; uint8_t op; uint8_t d[4]; int n; };
+
+// One relative step only. No simulated panel press, mute change, retries or queue.
+inline bool step(int delta, Out& o) {
+    if (delta != 1 && delta != -1) return false;
+    o.src = 0; o.dst = kMaster; o.fb = 0x20; o.inst = 0x00; o.fkt = kVolActual;
+    o.op = (uint8_t)(delta > 0 ? 0x03 : 0x04);
+    o.d[0] = 0x01; o.n = 1;
+    return true;
+}
+
+template<class Message> inline void message(const Out& o, uint16_t device, Message& m) {
+    m.txType = 0; m.varTag = 1; m.varVal = 0;
+    m.src = (o.fb == 0x20 || o.fb == 0x03) ? device : o.src;
+    m.dst = o.dst;
+    m.fblock = o.fb; m.inst = o.inst; m.fkt = o.fkt; m.opType = o.op; m.hdrTag = 0xFFFFu;
+    m.data.assign(o.d, o.d + o.n);
+}
 
 class Volume {
 public:
@@ -101,7 +118,8 @@ public:
             } else {
                 if (muted_) emitMute(false, out);                         // turning the knob unmutes too
                 emitUi(true, out);
-                emitStep(key_ > 0, out);
+                Out o = {};
+                if (step(key_ > 0 ? 1 : -1, o)) out->push_back(o);
             }
             state_ = kDown;
             at_ = now;
@@ -133,13 +151,6 @@ private:
         const uint16_t h = handle_;
         handle_ = (uint16_t)(handle_ >= 0x02FF ? 0x0201 : handle_ + 1);
         return h;
-    }
-    void emitStep(bool up, std::vector<Out>* out) {
-        Out o = {};
-        o.src = 0; o.dst = kMaster; o.fb = 0x20; o.inst = 0x00; o.fkt = kVolActual;
-        o.op = (uint8_t)(up ? 0x03 : 0x04);
-        o.d[0] = 0x01; o.n = 1;
-        out->push_back(o);
     }
     void emitMute(bool mute, std::vector<Out>* out) {
         const uint16_t h = nextHandle();

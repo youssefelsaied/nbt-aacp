@@ -128,7 +128,8 @@
 #include "bt_start.hpp"
 #include "ctrl_sources.hpp"
 #include "bt_user.hpp"
-#include "touchpad.hpp"
+#include "pad_context.hpp"
+#include "../../remote/volume.hpp"
 #include "../nbt_devices.h"
 #define printf stamped
 
@@ -208,12 +209,30 @@ void onC20(const nbt::most::View& m, void*) {
 
 // --- the pad on top of the controller (touchpad.hpp): turns, tilts and the push, on our page with a session running, when
 // "Use controller touchpad" is ticked (Interaction: the package's touchpad, looked at each time the page is shown) ---
-volatile bool g_padOn = false, g_padUsed = false;
+// Keep the DSI callback free of file lookups and sends. The main loop normally
+// drains this every 20 ms; C44 arrives every 80 ms, possibly in duplicate.
+enum { kPadFrames = 8 };
+struct PadFrame { uint8_t data[13]; uint16_t src; long long ms; };
+pthread_mutex_t g_padMx = PTHREAD_MUTEX_INITIALIZER;
+bool g_padOn = false;
+PadFrame g_padFrames[kPadFrames];
+unsigned g_padCount = 0;
+long long g_padStepAt = -100000;
 void onPad(const nbt::most::View& m) {   // callback thread
-    static nbt::Touchpad pad;
-    if (!g_padOn) return;
-    g_padUsed = true;
-    const nbt::Touchpad::Out o = pad.feed(m.data, m.data ? m.len : 0, nowMs());
+    pthread_mutex_lock(&g_padMx);
+    if (g_padOn) {
+        if (!m.data || m.len < 13 || g_padCount >= kPadFrames) g_padCount = kPadFrames + 1;   // cancel the batch
+        else {
+            PadFrame& f = g_padFrames[g_padCount++];
+            f.src = m.src;
+            memcpy(f.data, m.data, sizeof(f.data));
+            f.ms = nowMs();
+        }
+    }
+    pthread_mutex_unlock(&g_padMx);
+}
+
+void padNavigate(const nbt::Touchpad::Out& o) {
     char line[48];
     int n = 0;
     if (o.turn) n = snprintf(line, sizeof(line), "R %u %d\n", (unsigned)nbt::AAK_ROTARY_CONTROLLER, o.turn);
@@ -222,23 +241,64 @@ void onPad(const nbt::most::View& m) {   // callback thread
     printf("[Pad->AA] turn %d key %d\n", o.turn, o.key);
     forward(line, (size_t)n);
 }
+
+template<class Client>
+void padProcess(Client& most, nbt::PadInput& pad, const PadFrame* frames, unsigned count, long long now) {
+    if (count > kPadFrames || (count && now - frames[0].ms > nbt::CircleVolume::kLostMs)) { pad.cancel(); return; }
+    if (!count && !pad.tracking()) return;
+    unsigned session;
+    const nbt::PadInput::Mode mode = nbt::padContext(now, session);
+    pad.context(mode, session, now);
+    for (unsigned i = 0; i < count; ++i) {
+        // Only the physical pad addressed by padIfNeeded, never a head-unit program.
+        if (mode == nbt::PadInput::kCircle && frames[i].src != 0x3002) { pad.cancel(); continue; }
+        const nbt::PadInput::Out out = pad.feed(frames[i].data, sizeof(frames[i].data), frames[i].ms);
+        if (!out.step) { padNavigate(out.nav); continue; }
+        unsigned current;
+        volume::Out step = {};
+        if (!volume::step(out.step, step) || most.state() != nbt::most::kUp ||
+            nbt::padContext(nowMs(), current) != nbt::PadInput::kCircle || current != session) {
+            pad.cancel();
+            return;
+        }
+        nbt::most::Msg m;
+        volume::message(step, (uint16_t)most.deviceId(), m);
+        pthread_mutex_lock(&g_padMx);
+        g_padStepAt = nowMs();   // allow the existing popup on the level response
+        pthread_mutex_unlock(&g_padMx);
+        const bool ok = most.send(m);
+        printf("[Pad] CarPlay volume %+d: %s\n", out.step, ok ? "sent" : "FAILED");
+    }
+}
 bool flagHas(const char* path);
 // main thread, every loop: "pad on" as our page comes to the front, again 1.5 s later (iDrive switches the pad off as a
 // touch screen of its own goes), then every 20 s without a finger on it
 void padIfNeeded(nbt::most::Client& most) {
     static bool shown = false;
+    static nbt::PadInput pad;
     static long long next = 0;
     static int sent = 0;
     static uint8_t counter = 0;
     const bool now = !flagHas("/fs/ram3/nbt-aa-hidden") && sessionRunning();
     if (now != shown) {
         shown = now;
-        g_padOn = now && access("/var/opt/hmi/data/rw/NbtAndroidAutoRT/touchpad", F_OK) == 0;
+        const bool on = now && access(NBT_PAD_PKG "touchpad", F_OK) == 0;
+        pthread_mutex_lock(&g_padMx);
+        g_padOn = on;
+        g_padCount = 0;
+        pthread_mutex_unlock(&g_padMx);
+        pad.context(nbt::PadInput::kOff, 0, nowMs());
         next = sent = 0;
     }
     if (!g_padOn || !g_selfDev) return;
-    if (g_padUsed && sent > 1) next = nowMs() + 20000;
-    g_padUsed = false;
+    PadFrame frames[kPadFrames];
+    pthread_mutex_lock(&g_padMx);
+    const unsigned count = g_padCount;
+    if (count <= kPadFrames) memcpy(frames, g_padFrames, count * sizeof(PadFrame));
+    g_padCount = 0;
+    pthread_mutex_unlock(&g_padMx);
+    padProcess(most, pad, frames, count, nowMs());
+    if (count && sent > 1) next = nowMs() + 20000;
     if (nowMs() < next) return;
     nbt::most::Msg m;
     m.txType = 0; m.varTag = 1; m.varVal = 0; m.hdrTag = 0xFFFFu;
@@ -3011,7 +3071,10 @@ void onVolume(const nbt::most::View& m, void*) {
     // Real volume steps arrive within ~150 ms; 100F sends a revert C08 (01 00 entertainment) ~500 ms after
     // telephone volume adjustments (car 2026-12-09), so keep the post-key window tight (350 ms) and suppress
     // entertainment (kind 0) C08 while a telephone call is active or right after a telephone volume step.
-    const bool userVol = (now - g_volKeyAt < 350) || (now - g_muteKeyAt < 600) ||
+    pthread_mutex_lock(&g_padMx);
+    const bool padStep = now - g_padStepAt < 350;
+    pthread_mutex_unlock(&g_padMx);
+    const bool userVol = padStep || (now - g_volKeyAt < 350) || (now - g_muteKeyAt < 600) ||
                          (g_volKnobHeld && now - g_volKnobHeldAt < 10000) ||
                          (g_volWheelHeld && now - g_volWheelHeldAt < 10000);
     if (!userVol) {

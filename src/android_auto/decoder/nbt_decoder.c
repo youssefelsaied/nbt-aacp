@@ -87,6 +87,7 @@
 #include "nbt_picture_stale.h"
 #include "nbt_screen_nav.h"
 #include "nbt_sn_readback.h"
+#include "../pad_picture.h"
 
 #define RT_DIR "/var/opt/hmi/data/rw/NbtAndroidAutoRT"
 #define HIDDEN_FILE "/fs/ram3/nbt-aa-hidden"
@@ -3784,6 +3785,7 @@ static void window_policy_locked(void)
             window_set(show);
     }
     g_win.shown = show;
+    pad_picture(show, now);
     g_win.refresh_at = now + 2000;
     panel_policy();
 }
@@ -4412,6 +4414,8 @@ static void boot_picture(void)
 
 static int run(void)
 {
+    if (!g_opt.bench)
+        pad_picture(0, 0);
     /* the stability notice: only while a new version is being checked as this program starts (the plugin's first 2
      * minutes with it). A proven version: no lookups, no thread, no lock, no boot picture, nothing of the notice runs. */
     g_notice_check = !g_opt.bench && access(NOTICE_FILE, F_OK) == 0;
@@ -4492,6 +4496,7 @@ static int run(void)
         say("input: writer closed, %lu pictures so far; window hidden until the next session", g_stat.total);
         const int ui = ui_lock();
         g_win.shown = 0;
+        pad_picture(0, 0);
         g_win.last_picture = 0;
         g_win.stale_said = 0;
         if (g_notice_started) {   /* the notice over iDrive at once, if it is up */
@@ -4504,6 +4509,7 @@ static int run(void)
         decoder_reset();
     }
     say("stopping: window hidden, stream closed");
+    pad_picture(0, 0);
     car_close();
     usleep(200000);
     return 0;

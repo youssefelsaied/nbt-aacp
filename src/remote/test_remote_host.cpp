@@ -747,6 +747,14 @@ static void testMenu() {
                              menu::act(4172, 3, false, 'a') == menu::kDone && Has::f(pkg + "/push-long-home") && menu::act(4172, 0, false, 'a') == menu::kDone && Has::f(pkg + "/media-to-phone") &&
                              menu::act(4172, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/media-to-phone") && menu::act(4172, 4, false, 'a') == menu::kUnknown);
     check("controller touchpad", menu::act(909, 1, false, 'a') == menu::kDone && Has::f(pkg + "/touchpad") && menu::act(909, 0, false, 'a') == menu::kDone && !Has::f(pkg + "/touchpad"));
+    check("CarPlay circles default off and not a web action", settings::greyed(911) &&
+          menu::act(912, 1, false, 'a') == menu::kUnknown && !Has::f(pkg + "/carplay.circle-volume"));
+    settings::flagWrite(settings::kFlagTouchpad, true);
+    for (int i = 0; i < settings::kBoxCount; ++i)
+        if (settings::kBoxes[i].action == 912) settings::boxSet(i, true);
+    check("local opt-in is separate and cannot be changed remotely", !settings::greyed(911) &&
+          menu::act(912, 0, false, 'a') == menu::kUnknown && Has::f(pkg + "/carplay.circle-volume"));
+    settings::flagWrite(settings::kFlagTouchpad, false);
     // "Show volume changes" (PR 148): two files; the old checkbox's decoder.novolume reads as Disabled
     update::put(pkg + "/decoder.novolume", "", 0644);
     check("volume changes: the old checkbox unticked is Disabled", chosen(menu::json('a'), 4087, 2) &&
